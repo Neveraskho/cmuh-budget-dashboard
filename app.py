@@ -1,5 +1,6 @@
 import os
 import io
+import re
 import streamlit as st
 import pandas as pd
 import plotly.express as px
@@ -108,6 +109,31 @@ def sort_items_by_pct_desc(items):
         pct = (sp / bg * 100.0) if bg > 0 else 0.0
         return (-pct, item[0])
     return sorted(items, key=_key)
+
+def extract_rent_months(df_rent_sub, pattern, fallback="尚無"):
+    matched = df_rent_sub[df_rent_sub['品名'].astype(str).str.contains(pattern, na=False)]
+    active = matched[matched['核銷金額'] > 0]
+    if active.empty:
+        return fallback
+
+    months = []
+    for item_name in active['品名'].astype(str):
+        m = re.match(r'^(.+?)(?:-?租金|-?租機)', item_name.strip())
+        prefix = m.group(1).strip() if m else item_name.strip()
+        for part in re.split(r'[、,，]', prefix):
+            part = part.strip()
+            m_range = re.search(r'(\d{1,2})/\d{1,2}\s*[-~～至]\s*(\d{1,2})/\d{1,2}', part)
+            if m_range:
+                months.append(int(m_range.group(2)))
+                continue
+            m_month = re.match(r'^(\d{1,2})月?$', part)
+            if m_month:
+                months.append(int(m_month.group(1)))
+
+    if not months:
+        return fallback
+
+    return f"{max(months)}月"
 
 def render_pie_bottom_right_time(time_str):
     st.markdown(
@@ -378,11 +404,15 @@ bonus_exec_budget_100 = 15133300.0
 personnel_full_budget = ra_budget_100 + bonus_retain_budget_100 + bonus_exec_budget_100
 personnel_spent_100 = personnel_full_budget
 
-# 動態計算資本門各項目已核銷金額（從 df_capital 抓取，排除已刪除之 ERP）
-cap_df_raw = df_capital.iloc[1:12, [1, 2, 5]].copy()
+# 動態計算資本門各項目已核銷金額（從 df_capital 抓取，排除已刪除之 ERP 與總計列）
+cap_df_raw = df_capital.iloc[1:, [1, 2, 5]].copy()
 cap_df_raw.columns = ['發票號碼', '品名', '總計']
+cap_df_raw = cap_df_raw[
+    cap_df_raw['品名'].notna()
+    & (cap_df_raw['品名'].astype(str).str.strip() != '')
+    & (~cap_df_raw['品名'].astype(str).str.contains('ERP|總計', na=False))
+]
 cap_df_raw['總計'] = pd.to_numeric(cap_df_raw['總計'], errors='coerce').fillna(0)
-cap_df_raw = cap_df_raw[~cap_df_raw['品名'].astype(str).str.contains('ERP', na=False)]
 
 ai_spent = cap_df_raw[cap_df_raw['品名'].astype(str).str.contains('AI排班', na=False)]['總計'].sum()
 loc_spent = cap_df_raw[cap_df_raw['品名'].astype(str).str.contains('定位系統|定位點班', na=False)]['總計'].sum()
@@ -392,9 +422,15 @@ scale_spent = cap_df_raw[cap_df_raw['品名'].astype(str).str.contains('磅秤',
 
 total_cap_spent = cap_df_raw['總計'].sum()
 
-# 動態計算租金各項目已核銷金額（抓 F 欄「核銷金額」）
-rent_df_raw = df_rent.iloc[1:12, [1, 2, 5, 6, 7]].copy()
-rent_df_raw.columns = ['發票號碼', '品名', '核銷金額', '核銷單列印日期', '核銷案號']
+# 動態計算租金各項目已核銷金額（嚴格抓 F 欄「核銷金額」，排除空白與總計列）
+rent_df_raw = df_rent.iloc[1:, [0, 1, 2, 5, 6, 7]].copy()
+rent_df_raw.columns = ['發票開立日期', '發票號碼', '品名', '核銷金額', '核銷單列印日期', '核銷案號']
+rent_df_raw = rent_df_raw[
+    rent_df_raw['品名'].notna()
+    & (rent_df_raw['品名'].astype(str).str.strip() != '')
+    & (~rent_df_raw['品名'].astype(str).str.contains('總計', na=False))
+    & (~rent_df_raw['發票開立日期'].astype(str).str.contains('總計', na=False))
+]
 rent_df_raw['核銷金額'] = pd.to_numeric(rent_df_raw['核銷金額'], errors='coerce').fillna(0)
 
 robot_rent_spent = rent_df_raw[rent_df_raw['品名'].astype(str).str.contains('機器人', na=False)]['核銷金額'].sum()
@@ -404,7 +440,12 @@ er_rent_spent = rent_df_raw[rent_df_raw['品名'].astype(str).str.contains('急�
 
 total_rent_spent = robot_rent_spent + surgery_rent_spent + app_rent_spent + er_rent_spent
 
-# 業務費各細項預算與已核銷金額
+robot_months_str = extract_rent_months(rent_df_raw, '機器人', fallback="尚無")
+surgery_months_str = extract_rent_months(rent_df_raw, '手術智慧排程|手術室排程', fallback="尚無")
+app_months_str = extract_rent_months(rent_df_raw, '智管家', fallback="尚無")
+er_months_str = extract_rent_months(rent_df_raw, '急診', fallback="尚無")
+
+# 業務費各細項預算與已核銷金額（依明細表實際核銷金額）
 actual_spent = all_details.groupby(cat_col)[total_amt_col].sum().to_dict()
 biz_budget_dict = {
     '餐費': 130000.0,
@@ -414,16 +455,27 @@ biz_budget_dict = {
     '出席費': 90000.0,
     '國內旅費': 4200.0,
 }
+biz_six_spent_real = sum(float(actual_spent.get(k, 0.0)) for k in biz_budget_dict)
 
-# 彙總數據供畫面與 PDF 報表共用（資本門與總經費已扣除 ERP NT$ 8,000,000）
+# 四大租金核定預算（參照核定表）：13,642,989 + 1,757,098 + 3,163,132 + 226,668 = 18,789,887
+rent_budget_robot = 13642989.0
+rent_budget_surgery = 1757098.0
+rent_budget_app = 3163132.0
+rent_budget_er = 226668.0
+rent_budget_total = rent_budget_robot + rent_budget_surgery + rent_budget_app + rent_budget_er
+
+# 業務費與租金總預算：261,200 + 18,789,887 = 19,051,087
+biz_and_rent_budget = sum(biz_budget_dict.values()) + rent_budget_total
+
+# 彙總數據供畫面與 PDF 報表共用（人事費 100% 核銷；其餘皆依明細表/F欄真實已核銷金額；資本門與總經費已扣除 ERP NT$ 8,000,000）
 p_spent = personnel_spent_100
-b_spent = sum(biz_budget_dict.values()) + total_rent_spent
+b_spent = biz_six_spent_real + total_rent_spent
 c_spent = total_cap_spent
 total_spent_all = p_spent + b_spent + c_spent
 cap_budget_all = 10271539.0
 total_budget_all = 77447167.00
 
-freq_budget_all = 48124541.0 + 19051087.48
+freq_budget_all = 48124541.0 + biz_and_rent_budget
 freq_spent_all = p_spent + b_spent
 
 # 三種（人事費 / 四大租金 / 業務費細項）各自依執行率由高到低（100% -> 0%）排序
@@ -434,14 +486,14 @@ freq_row1_items = sort_items_by_pct_desc([
 ])
 
 freq_row2_rent_items = sort_items_by_pct_desc([
-    ("AI機器人租金", robot_rent_spent, 13642989.0, '#14B8A6'),
-    ("手術排程租金", surgery_rent_spent, 1757098.0, '#14B8A6'),
-    ("智管家App租金", app_rent_spent, 3163132.0, '#14B8A6'),
-    ("急診AI戰情租金", er_rent_spent, 226668.0, '#14B8A6'),
+    ("AI機器人租金", robot_rent_spent, rent_budget_robot, '#14B8A6'),
+    ("手術排程租金", surgery_rent_spent, rent_budget_surgery, '#14B8A6'),
+    ("智管家App租金", app_rent_spent, rent_budget_app, '#14B8A6'),
+    ("急診AI戰情租金", er_rent_spent, rent_budget_er, '#14B8A6'),
 ])
 
 freq_row3_biz_items = sort_items_by_pct_desc([
-    (item_name, actual_spent.get(item_name, 0.0), b_amt, '#0EA5E9')
+    (item_name, float(actual_spent.get(item_name, 0.0)), b_amt, '#0EA5E9')
     for item_name, b_amt in biz_budget_dict.items()
 ])
 
@@ -455,7 +507,7 @@ cap_sub_items = [
 
 summary_table_rows = [
     ["人事費 (經常門)", "NT$ 48,124,541", f"NT$ {p_spent:,.0f}", f"NT$ {48124541 - p_spent:,.0f}", "100.00%"],
-    ["業務費與租金 (經常門)", "NT$ 19,051,087", f"NT$ {b_spent:,.0f}", f"NT$ {19051087.48 - b_spent:,.0f}", f"{(b_spent / 19051087.48 * 100):.2f}%"],
+    ["業務費與租金 (經常門)", f"NT$ {biz_and_rent_budget:,.0f}", f"NT$ {b_spent:,.0f}", f"NT$ {biz_and_rent_budget - b_spent:,.0f}", f"{(b_spent / biz_and_rent_budget * 100):.2f}%"],
     ["資本門", f"NT$ {cap_budget_all:,.0f}", f"NT$ {c_spent:,.0f}", f"NT$ {cap_budget_all - c_spent:,.0f}", f"{(c_spent / cap_budget_all * 100):.2f}%"],
     ["範疇一總經費合計", f"NT$ {total_budget_all:,.0f}", f"NT$ {total_spent_all:,.0f}", f"NT$ {total_budget_all - total_spent_all:,.0f}", f"{(total_spent_all / total_budget_all * 100):.2f}%"],
 ]
@@ -510,7 +562,7 @@ if menu == "📌 總體經費摘要與支用比例":
         door_summary_bar = pd.DataFrame([
             {'經費門類': '人事費 (經常門)', '項目': '預算金額', '金額': 48124541.00},
             {'經費門類': '人事費 (經常門)', '項目': '已支用/核銷金額', '金額': p_spent},
-            {'經費門類': '業務費與租金 (經常門)', '項目': '預算金額', '金額': 19051087.48},
+            {'經費門類': '業務費與租金 (經常門)', '項目': '預算金額', '金額': biz_and_rent_budget},
             {'經費門類': '業務費與租金 (經常門)', '項目': '已支用/核銷金額', '金額': b_spent},
             {'經費門類': '資本門', '項目': '預算金額', '金額': cap_budget_all},
             {'經費門類': '資本門', '項目': '已支用/核銷金額', '金額': c_spent},
@@ -594,11 +646,11 @@ if menu == "📌 總體經費摘要與支用比例":
         <td>100.00%</td>
       </tr>
       <tr>
-        <td>業務費與租金 (經常門)</td>
-        <td>NT$ 19,051,087</td>
+        <td>業務費與租金 (經常門，依明細與F欄真實核銷)</td>
+        <td>NT$ {biz_and_rent_budget:,.0f}</td>
         <td>NT$ {b_spent:,.0f}</td>
-        <td>NT$ {19051087.48 - b_spent:,.0f}</td>
-        <td>{(b_spent / 19051087.48 * 100):.2f}%</td>
+        <td>NT$ {biz_and_rent_budget - b_spent:,.0f}</td>
+        <td>{(b_spent / biz_and_rent_budget * 100):.2f}%</td>
       </tr>
       <tr>
         <td>資本門</td>
@@ -719,12 +771,12 @@ elif menu == "💵 經常門統計 (含人事費與業務費)":
     st.dataframe(personnel_df, use_container_width=True)
 
     st.markdown("---")
-    st.subheader("🏢 三、業務費 - 四大租金專案執行與已核銷月份追蹤")
+    st.subheader("🏢 三、業務費 - 四大租金專案執行與目前核銷月份追蹤")
     rent_tracking_data = [
-        ["目標3-AI機器人引進 (AI照護型)", 13642989.0, robot_rent_spent, "7/10~10月", "機器人使用租金 (50台 * 5.7個月)"],
-        ["目標2-手術室排程預測與管理系統", 1757098.0, surgery_rent_spent, "7月~10月", "手術室排程預測與管理系統租金"],
-        ["目標1-員工智管家 App", 3163132.0, app_rent_spent, "8/17~10月", "員工智管家 App 租金"],
-        ["目標2-急診室AI檢傷分類戰情室", 226668.0, er_rent_spent, "尚無", "急診室AI檢傷分類戰情室租金"]
+        ["目標3-AI機器人引進 (AI照護型)", rent_budget_robot, robot_rent_spent, robot_months_str, "機器人使用租金 (50台 * 5.7個月)"],
+        ["目標2-手術室排程預測與管理系統", rent_budget_surgery, surgery_rent_spent, surgery_months_str, "手術室排程預測與管理系統租金"],
+        ["目標1-員工智管家 App", rent_budget_app, app_rent_spent, app_months_str, "員工智管家 App 租金"],
+        ["目標2-急診室AI檢傷分類戰情室", rent_budget_er, er_rent_spent, er_months_str, "急診室AI檢傷分類戰情室租金"]
     ]
 
     rent_stats = []
@@ -737,7 +789,7 @@ elif menu == "💵 經常門統計 (含人事費與業務費)":
             '預算金額 (A)': f"NT$ {b_val:,.0f}",
             '已核銷金額 (B)': f"NT$ {s_val:,.0f}",
             '剩餘可用額度 (C)': f"NT$ {rem_val:,.0f}",
-            '已核銷月份': months,
+            '目前核銷月份': months,
             '核銷執行進度 (%)': f"{prog:.2f}%",
             '說明': desc
         })
@@ -748,10 +800,10 @@ elif menu == "💵 經常門統計 (含人事費與業務費)":
     st.markdown("---")
     st.subheader("📊 四、業務費各細項實際執行狀況與餘額統計")
     biz_stats = []
-    budget_dict = {**biz_budget_dict, '租金': 18789974.0}
+    budget_dict = {**biz_budget_dict, '租金': rent_budget_total}
 
     for item_name, b_amt in budget_dict.items():
-        spent = actual_spent.get(item_name, 0.0)
+        spent = float(actual_spent.get(item_name, 0.0))
         if item_name == '租金':
             spent = total_rent_spent
         remaining = b_amt - spent
@@ -769,8 +821,17 @@ elif menu == "💵 經常門統計 (含人事費與業務費)":
     st.dataframe(df_biz_stats, use_container_width=True)
 
     st.markdown("### 🏢 業務費 - 租金細項執行清單")
-    display_rent_df = df_rent.iloc[1:12, [0, 1, 2, 3, 4, 5, 6, 7, 8]].copy()
+    display_rent_df = df_rent.iloc[1:, [0, 1, 2, 3, 4, 5, 6, 7, 8]].copy()
     display_rent_df.columns = ['發票開立日期', '發票號碼', '品名', '數量', '單價', '總計(含稅)', '核銷金額(F欄)', '核銷單列印日期', '核銷案號']
+    display_rent_df = display_rent_df[
+        display_rent_df['品名'].notna()
+        & (display_rent_df['品名'].astype(str).str.strip() != '')
+        & (~display_rent_df['品名'].astype(str).str.contains('總計', na=False))
+        & (~display_rent_df['發票開立日期'].astype(str).str.contains('總計', na=False))
+    ]
+    display_rent_df['總計(含稅)'] = display_rent_df['總計(含稅)'].apply(
+        lambda x: f"NT$ {x:,.0f}" if pd.notnull(x) and isinstance(x, (int, float)) else x
+    )
     display_rent_df['核銷金額(F欄)'] = display_rent_df['核銷金額(F欄)'].apply(
         lambda x: f"NT$ {x:,.0f}" if pd.notnull(x) and isinstance(x, (int, float)) else x
     )
@@ -848,9 +909,13 @@ elif menu == "🏢 資本門統計":
 
     st.markdown("---")
     st.subheader("📄 二、資本門原始發票與核銷流水明細")
-    cap_df = df_capital.iloc[1:12, [0, 1, 2, 3, 4, 5, 6, 7, 8]].copy()
+    cap_df = df_capital.iloc[1:, [0, 1, 2, 3, 4, 5, 6, 7, 8]].copy()
     cap_df.columns = ['發票開立日期', '發票號碼', '品名', '數量', '單價', '總計(含稅)', '核銷單列印日期', '核銷案號', '說明/備註']
-    cap_df = cap_df[~cap_df['品名'].astype(str).str.contains('ERP', na=False)]
+    cap_df = cap_df[
+        cap_df['品名'].notna()
+        & (cap_df['品名'].astype(str).str.strip() != '')
+        & (~cap_df['品名'].astype(str).str.contains('ERP|總計', na=False))
+    ]
     cap_df['總計(含稅)'] = cap_df['總計(含稅)'].apply(lambda x: f"NT$ {x:,.0f}" if pd.notnull(x) and isinstance(x, (int, float)) else x)
     cap_df.index = range(1, len(cap_df) + 1)
     st.dataframe(cap_df, use_container_width=True)
