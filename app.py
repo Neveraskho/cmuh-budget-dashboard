@@ -821,22 +821,29 @@ elif menu == "💵 經常門統計 (含人事費與業務費)":
     st.dataframe(df_biz_stats, use_container_width=True)
 
     st.markdown("### 🏢 業務費 - 租金細項執行清單")
-    display_rent_df = df_rent.iloc[1:, [0, 1, 2, 3, 4, 5, 6, 7, 8]].copy()
-    display_rent_df.columns = ['發票開立日期', '發票號碼', '品名', '數量', '單價', '總計(含稅)', '核銷金額(F欄)', '核銷單列印日期', '核銷案號']
+    # 嚴格對齊 Excel A~I 欄（共 9 欄）：
+    # 0:發票開立日期, 1:發票號碼, 2:品名, 3:數量, 4:總計(含稅), 5:核銷金額, 6:核銷單列印日期, 7:核銷案號, 8:說明/備註
+    max_rent_col_idx = min(8, df_rent.shape[1] - 1)
+    rent_col_indices = list(range(0, max_rent_col_idx + 1))
+    rent_col_names_map = [
+        '發票開立日期', '發票號碼', '品名', '數量',
+        '總計(含稅)', '核銷金額(F欄)', '核銷單列印日期', '核銷案號', '說明/備註'
+    ]
+    display_rent_df = df_rent.iloc[1:, rent_col_indices].copy()
+    display_rent_df.columns = rent_col_names_map[:len(rent_col_indices)]
     display_rent_df = display_rent_df[
         display_rent_df['品名'].notna()
         & (display_rent_df['品名'].astype(str).str.strip() != '')
         & (~display_rent_df['品名'].astype(str).str.contains('總計', na=False))
         & (~display_rent_df['發票開立日期'].astype(str).str.contains('總計', na=False))
     ]
-    display_rent_df['總計(含稅)'] = display_rent_df['總計(含稅)'].apply(
-        lambda x: f"NT$ {x:,.0f}" if pd.notnull(x) and isinstance(x, (int, float)) else x
-    )
-    display_rent_df['核銷金額(F欄)'] = display_rent_df['核銷金額(F欄)'].apply(
-        lambda x: f"NT$ {x:,.0f}" if pd.notnull(x) and isinstance(x, (int, float)) else x
-    )
+    for money_col in ['總計(含稅)', '核銷金額(F欄)']:
+        if money_col in display_rent_df.columns:
+            display_rent_df[money_col] = display_rent_df[money_col].apply(
+                lambda x: f"NT$ {float(x):,.0f}" if pd.notnull(x) and str(x).replace(',', '').replace('.', '').lstrip('-').isdigit() else x
+            )
     display_rent_df.index = range(1, len(display_rent_df) + 1)
-    st.dataframe(display_rent_df, use_container_width=True)
+    st.dataframe(display_rent_df, use_container_width=True, height=480)
 
 # 3. 資本門統計
 elif menu == "🏢 資本門統計":
