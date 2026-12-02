@@ -821,13 +821,12 @@ elif menu == "💵 經常門統計 (含人事費與業務費)":
     st.dataframe(df_biz_stats, use_container_width=True)
 
     st.markdown("### 🏢 業務費 - 租金細項執行清單")
-    # 嚴格對齊 Excel A~I 欄（共 9 欄）：
-    # 0:發票開立日期, 1:發票號碼, 2:品名, 3:數量, 4:總計(含稅), 5:核銷金額, 6:核銷單列印日期, 7:核銷案號, 8:說明/備註
+    # 對應 Excel A~I 欄，並移除「總計(含稅)」、將日期轉為純日期、核銷金額不顯示 (F欄)
     max_rent_col_idx = min(8, df_rent.shape[1] - 1)
     rent_col_indices = list(range(0, max_rent_col_idx + 1))
     rent_col_names_map = [
         '發票開立日期', '發票號碼', '品名', '數量',
-        '總計(含稅)', '核銷金額(F欄)', '核銷單列印日期', '核銷案號', '說明/備註'
+        '總計(含稅)', '核銷金額', '核銷單列印日期', '核銷案號', '說明/備註'
     ]
     display_rent_df = df_rent.iloc[1:, rent_col_indices].copy()
     display_rent_df.columns = rent_col_names_map[:len(rent_col_indices)]
@@ -837,11 +836,19 @@ elif menu == "💵 經常門統計 (含人事費與業務費)":
         & (~display_rent_df['品名'].astype(str).str.contains('總計', na=False))
         & (~display_rent_df['發票開立日期'].astype(str).str.contains('總計', na=False))
     ]
-    for money_col in ['總計(含稅)', '核銷金額(F欄)']:
-        if money_col in display_rent_df.columns:
-            display_rent_df[money_col] = display_rent_df[money_col].apply(
-                lambda x: f"NT$ {float(x):,.0f}" if pd.notnull(x) and str(x).replace(',', '').replace('.', '').lstrip('-').isdigit() else x
-            )
+    # 1. 發票開立日期只保留日期（YYYY-MM-DD）
+    parsed_dates = pd.to_datetime(display_rent_df['發票開立日期'], errors='coerce')
+    display_rent_df['發票開立日期'] = parsed_dates.dt.strftime('%Y-%m-%d').fillna(
+        display_rent_df['發票開立日期'].astype(str).str.split(' ').str[0]
+    )
+    # 2. 移除「總計(含稅)」欄位
+    if '總計(含稅)' in display_rent_df.columns:
+        display_rent_df = display_rent_df.drop(columns=['總計(含稅)'])
+    # 3. 格式化「核銷金額」
+    if '核銷金額' in display_rent_df.columns:
+        display_rent_df['核銷金額'] = display_rent_df['核銷金額'].apply(
+            lambda x: f"NT$ {float(x):,.0f}" if pd.notnull(x) and str(x).replace(',', '').replace('.', '').lstrip('-').isdigit() else x
+        )
     display_rent_df.index = range(1, len(display_rent_df) + 1)
     st.dataframe(display_rent_df, use_container_width=True, height=480)
 
