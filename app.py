@@ -218,7 +218,7 @@ def build_report_figures(
     add_page_header(
         fig1, fp,
         "範疇一計畫經費執行與核銷進度報表 — 總經費",
-        "健康台灣深耕計畫｜第 1 頁：範疇一總體經費使用比例、預算執行摘要與沖帳追蹤",
+        "健康台灣深耕計畫 (115.12.15 核定版)｜第 1 頁：範疇一總體經費使用比例、預算執行摘要與沖帳追蹤",
         now_str
     )
 
@@ -302,7 +302,7 @@ def build_report_figures(
     add_page_header(
         fig2, fp,
         "範疇一計畫經費執行與核銷進度報表 — 經常門",
-        "健康台灣深耕計畫｜第 2 頁：經常門總體與三類細項（人事費、四大租金、業務費六項，依執行率 100%→0% 排列）",
+        "健康台灣深耕計畫 (115.12.15 核定版)｜第 2 頁：經常門總體與三類細項（人事費、四大租金、業務費六項，依執行率 100%→0% 排列）",
         now_str
     )
 
@@ -341,7 +341,7 @@ def build_report_figures(
     add_page_header(
         fig3, fp,
         "範疇一計畫經費執行與核銷進度報表 — 資本門",
-        "健康台灣深耕計畫｜第 3 頁：資本門總體與系統／設備採購核銷進度總覽",
+        "健康台灣深耕計畫 (115.12.15 核定版)｜第 3 頁：資本門總體與系統／設備採購核銷進度總覽",
         now_str
     )
 
@@ -404,7 +404,6 @@ def generate_pptx_report_bytes(
     cap_spent, cap_budget, cap_items,
     summary_rows
 ):
-    # 使用 16:9 寬螢幕比例 (13.333 x 7.5 英吋) 繪製高解析投影片圖層並打包為標準 .pptx
     figs = build_report_figures(
         now_str,
         total_spent, total_budget,
@@ -423,7 +422,6 @@ def generate_pptx_report_bytes(
         plt.close(fig)
         slide_pngs.append(img_buf.getvalue())
 
-    # 16:9 EMU 尺寸：13.3333 in = 12192000 EMU, 7.5 in = 6858000 EMU
     cx = 12192000
     cy = 6858000
     n_slides = len(slide_pngs)
@@ -640,9 +638,10 @@ total_chongzhang_quota = all_details[chongzhang_amt_col].sum()
 # 計算剩餘未沖帳金額
 remaining_unreimbursed = total_pending - total_chongzhang_quota
 
-# 人事費 3 筆項目年底均列為 100% 核銷（總預算 NT$ 48,124,541）
-ra_budget_100 = 484811.0
-bonus_retain_budget_100 = 32506430.0
+# ==================== 115.12.15 核定經費預算基準 ====================
+# 一、人事費（總預算 NT$ 48,285,552，年底均列為 100% 核銷）
+ra_budget_100 = 475072.0
+bonus_retain_budget_100 = 32677180.0
 bonus_exec_budget_100 = 15133300.0
 personnel_full_budget = ra_budget_100 + bonus_retain_budget_100 + bonus_exec_budget_100
 personnel_spent_100 = personnel_full_budget
@@ -660,7 +659,7 @@ cap_df_raw['總計'] = pd.to_numeric(cap_df_raw['總計'], errors='coerce').fill
 ai_spent = cap_df_raw[cap_df_raw['品名'].astype(str).str.contains('AI排班', na=False)]['總計'].sum()
 loc_spent = cap_df_raw[cap_df_raw['品名'].astype(str).str.contains('定位系統|定位點班', na=False)]['總計'].sum()
 ilisten_spent = cap_df_raw[cap_df_raw['品名'].astype(str).str.contains('iListen|數位化溝通平台', na=False)]['總計'].sum()
-scanner_spent = cap_df_raw[cap_df_raw['品名'].astype(str).str.contains('掃描機', na=False)]['總計'].sum()
+scanner_spent = cap_df_raw[cap_df_raw['品名'].astype(str).str.contains('掃描機|掃描器', na=False)]['總計'].sum()
 scale_spent = cap_df_raw[cap_df_raw['品名'].astype(str).str.contains('磅秤', na=False)]['總計'].sum()
 
 total_cap_spent = cap_df_raw['總計'].sum()
@@ -700,25 +699,32 @@ biz_budget_dict = {
 }
 biz_six_spent_real = sum(float(actual_spent.get(k, 0.0)) for k in biz_budget_dict)
 
-# 四大租金核定預算（參照核定表）：13,642,989 + 1,757,098 + 3,163,132 + 226,668 = 18,789,887
-rent_budget_robot = 13642989.0
+# 二、四大租金核定預算（115.12.15 核定）：13,642,704 + 1,757,098 + 3,074,653 + 90,667 = 18,565,122
+rent_budget_robot = 13642704.0
 rent_budget_surgery = 1757098.0
-rent_budget_app = 3163132.0
-rent_budget_er = 226668.0
+rent_budget_app = 3074653.0
+rent_budget_er = 90667.0
 rent_budget_total = rent_budget_robot + rent_budget_surgery + rent_budget_app + rent_budget_er
 
-# 業務費與租金總預算：261,200 + 18,789,887 = 19,051,087
+# 業務費與租金總預算：261,200 + 18,565,122 = 18,826,322
 biz_and_rent_budget = sum(biz_budget_dict.values()) + rent_budget_total
 
-# 彙總數據供畫面與報表共用（人事費 100% 核銷；其餘皆依明細表/F欄真實已核銷金額；資本門與總經費已扣除 ERP NT$ 8,000,000）
+# 三、資本門核定預算（115.12.15 核定）：3,570,000 + 1,960,000 + 720,000 + 6,902,740 + 1,340,000 = 14,492,740
+cap_budget_ai = 2499000.0 + 1071000.0      # 3,570,000 (70%尾款 + 30%簽約金)
+cap_budget_loc = 1960000.0
+cap_budget_ilisten = 216000.0 + 504000.0   # 720,000 (30%簽約 + 70%尾款)
+cap_budget_scanner = 6902740.0
+cap_budget_scale = 1340000.0
+cap_budget_all = cap_budget_ai + cap_budget_loc + cap_budget_ilisten + cap_budget_scanner + cap_budget_scale
+
+# 彙總數據供畫面與報表共用（總經費 48,285,552 + 18,826,322 + 14,492,740 = 81,604,614）
 p_spent = personnel_spent_100
 b_spent = biz_six_spent_real + total_rent_spent
 c_spent = total_cap_spent
 total_spent_all = p_spent + b_spent + c_spent
-cap_budget_all = 10271539.0
-total_budget_all = 77447167.00
+total_budget_all = personnel_full_budget + biz_and_rent_budget + cap_budget_all
 
-freq_budget_all = 48124541.0 + biz_and_rent_budget
+freq_budget_all = personnel_full_budget + biz_and_rent_budget
 freq_spent_all = p_spent + b_spent
 
 # 三種（人事費 / 四大租金 / 業務費細項）各自依執行率由高到低（100% -> 0%）排序
@@ -741,15 +747,15 @@ freq_row3_biz_items = sort_items_by_pct_desc([
 ])
 
 cap_sub_items = [
-    ("AI排班與加班預測系統", ai_spent, 3570000.0, '#3B82F6'),
-    ("定位點班系統", loc_spent, 1960000.0, '#60A5FA'),
-    ("iListen員工脈動平台", ilisten_spent, 720000.0, '#2563EB'),
-    ("全自動掃描機", scanner_spent, 3281539.0, '#3B82F6'),
-    ("智能磅秤", scale_spent, 740000.0, '#60A5FA'),
+    ("AI排班與加班預測系統", ai_spent, cap_budget_ai, '#3B82F6'),
+    ("定位點班系統", loc_spent, cap_budget_loc, '#60A5FA'),
+    ("iListen員工脈動平台", ilisten_spent, cap_budget_ilisten, '#2563EB'),
+    ("全自動掃描機", scanner_spent, cap_budget_scanner, '#3B82F6'),
+    ("智能磅秤", scale_spent, cap_budget_scale, '#60A5FA'),
 ]
 
 summary_table_rows = [
-    ["人事費 (經常門)", "NT$ 48,124,541", f"NT$ {p_spent:,.0f}", f"NT$ {48124541 - p_spent:,.0f}", "100.00%"],
+    ["人事費 (經常門)", f"NT$ {personnel_full_budget:,.0f}", f"NT$ {p_spent:,.0f}", f"NT$ {personnel_full_budget - p_spent:,.0f}", "100.00%"],
     ["業務費與租金 (經常門)", f"NT$ {biz_and_rent_budget:,.0f}", f"NT$ {b_spent:,.0f}", f"NT$ {biz_and_rent_budget - b_spent:,.0f}", f"{(b_spent / biz_and_rent_budget * 100):.2f}%"],
     ["資本門", f"NT$ {cap_budget_all:,.0f}", f"NT$ {c_spent:,.0f}", f"NT$ {cap_budget_all - c_spent:,.0f}", f"{(c_spent / cap_budget_all * 100):.2f}%"],
     ["範疇一總經費合計", f"NT$ {total_budget_all:,.0f}", f"NT$ {total_spent_all:,.0f}", f"NT$ {total_budget_all - total_spent_all:,.0f}", f"{(total_spent_all / total_budget_all * 100):.2f}%"],
@@ -797,7 +803,7 @@ st.sidebar.download_button(
 # 1. 總體經費摘要與支用比例
 if menu == "📌 總體經費摘要與支用比例":
     st.title("📊 範疇一計畫經費監控與管理儀表板")
-    st.markdown("依據 **115.08 經費分配表**、**經費支用標準** 與最新 **114~115年度經費支用紀錄明細** 即時掌握經費動態。")
+    st.markdown("依據 **115.12.15 核定經費表**、**經費支用標準** 與最新 **114~115年度經費支用紀錄明細** 即時掌握經費動態。")
     st.markdown("---")
 
     shared_legend = dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, title_text="")
@@ -822,7 +828,7 @@ if menu == "📌 總體經費摘要與支用比例":
 
     with col_b:
         door_summary_bar = pd.DataFrame([
-            {'經費門類': '人事費 (經常門)', '項目': '預算金額', '金額': 48124541.00},
+            {'經費門類': '人事費 (經常門)', '項目': '預算金額', '金額': personnel_full_budget},
             {'經費門類': '人事費 (經常門)', '項目': '已支用/核銷金額', '金額': p_spent},
             {'經費門類': '業務費與租金 (經常門)', '項目': '預算金額', '金額': biz_and_rent_budget},
             {'經費門類': '業務費與租金 (經常門)', '項目': '已支用/核銷金額', '金額': b_spent},
@@ -902,9 +908,9 @@ if menu == "📌 總體經費摘要與支用比例":
       </tr>
       <tr>
         <td>人事費 (經常門，年底 100% 核銷)</td>
-        <td>NT$ 48,124,541</td>
+        <td>NT$ {personnel_full_budget:,.0f}</td>
         <td>NT$ {p_spent:,.0f}</td>
-        <td>NT$ {48124541 - p_spent:,.0f}</td>
+        <td>NT$ {personnel_full_budget - p_spent:,.0f}</td>
         <td>100.00%</td>
       </tr>
       <tr>
@@ -1001,26 +1007,26 @@ elif menu == "💵 經常門統計 (含人事費與業務費)":
     render_pie_bottom_right_time(now_tw)
     st.markdown("---")
 
-    st.subheader("👤 一、人事費支用與預算標準 (總預算: NT$ 48,124,541｜全數列為 100% 核銷)")
+    st.subheader(f"👤 一、人事費支用與預算標準 (總預算: NT$ {personnel_full_budget:,.0f}｜全數列為 100% 核銷)")
     personnel_data = [
         [
             "碩士級研究助理",
-            "NT$ 484,811",
-            "NT$ 484,811",
+            f"NT$ {ra_budget_100:,.0f}",
+            f"NT$ {ra_budget_100:,.0f}",
             "100.00%",
             "研究助理到職前之經費預算，可釋出 245,145 元供總計畫經費運用（年底預估全數核銷）。"
         ],
         [
             "獎金",
-            "NT$ 32,506,430",
-            "NT$ 32,506,430",
+            f"NT$ {bonus_retain_budget_100:,.0f}",
+            f"NT$ {bonus_retain_budget_100:,.0f}",
             "100.00%",
             "留任獎金及醫學中心職涯發展獎金：護理師、醫檢師、放射師等每季獎勵在職留任人員（年底預估全數核銷）。"
         ],
         [
             "獎金",
-            "NT$ 15,133,300",
-            "NT$ 15,133,300",
+            f"NT$ {bonus_exec_budget_100:,.0f}",
+            f"NT$ {bonus_exec_budget_100:,.0f}",
             "100.00%",
             "計畫執行人員獎勵（個人獎勵與科室獎勵，年底預估全數核銷）。"
         ]
@@ -1155,11 +1161,11 @@ elif menu == "🏢 資本門統計":
     st.subheader("📋 一、資本門合併項目核銷進度清單")
 
     capital_tracking_data = [
-        ["AI排班與加班預測系統", 3570000.0, ai_spent, "包含30%簽約金、第一、二階段及第三階段(尾款)"],
-        ["定位點班系統", 1960000.0, loc_spent, "加護病房設備室內定位系統建置案（第一期已核銷）"],
-        ["iListen員工脈動平台", 720000.0, ilisten_spent, "包含30%簽約與70%尾款（已核銷平台建置費）"],
-        ["全自動掃描機", 3281539.0, scanner_spent, "數位病理專案所需（剩餘款由本院自籌）"],
-        ["智能磅秤", 740000.0, scale_spent, "擴大科技投資降低工作負荷-智慧量測系統（50個）"],
+        ["AI排班與加班預測系統", cap_budget_ai, ai_spent, "包含30%簽約金 (1,071,000) 及 70%尾款 (2,499,000)"],
+        ["定位點班系統", cap_budget_loc, loc_spent, "加護病房設備室內定位系統建置案（議價後決標金額較預算低，釋出40,000元）"],
+        ["iListen員工脈動平台", cap_budget_ilisten, ilisten_spent, "包含30%簽約 (216,000) 與 70%尾款 (504,000)"],
+        ["全自動掃描機", cap_budget_scanner, scanner_spent, "數位病理專案所需（115.12.15核定 6,902,740 元，剩餘款由本院自籌）"],
+        ["智能磅秤", cap_budget_scale, scale_spent, "擴大科技投資降低工作負荷-智慧量測系統（115.12.15核定 1,340,000 元）"],
     ]
 
     cap_stats = []
