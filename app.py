@@ -276,6 +276,12 @@ def build_report_figures(
         if c == 0:
             cell.get_text().set_ha("left")
 
+    fig1.text(
+        0.33, 0.365,
+        "備註:人事費(執行人員獎勵、留任職涯獎金、研究助理)3筆費用由統籌單位辦理核銷，依100%核銷估算。",
+        fontsize=8.3, color="#334155", fontproperties=fp, zorder=5
+    )
+
     fig1.text(0.05, 0.30, "二、經費沖帳進度追蹤摘要", fontsize=11.5, fontweight="bold", color="#0F172A", fontproperties=fp, zorder=5)
     recon_kpis = [
         ("待沖帳項目總額", f"NT$ {pending_amt:,.0f}", "#92400E", "#FEF3C7"),
@@ -937,6 +943,7 @@ if menu == "📌 總體經費摘要與支用比例":
     </table>
     """
     st.markdown(html_table, unsafe_allow_html=True)
+    st.caption("備註:人事費(執行人員獎勵、留任職涯獎金、研究助理)3筆費用由統籌單位辦理核銷，依100%核銷估算。")
     st.markdown("---")
 
     st.subheader("📌 經費沖帳進度追蹤看板")
